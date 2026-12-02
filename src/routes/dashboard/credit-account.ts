@@ -5,7 +5,6 @@ import { creditBalance, creditHistory } from './dashboard-data';
 
 type TopUp = { amount: number; timestamp: number };
 
-const storageKey = 'cloudra-demo-top-ups';
 const dateFormatter = new Intl.DateTimeFormat('en-GB', {
 	day: 'numeric',
 	month: 'short',
@@ -22,6 +21,7 @@ function isSavedTopUp(entry: unknown): entry is TopUp {
 export function createCreditAccount() {
 	const topUps = writable<TopUp[]>([]);
 	let storage: Storage | undefined;
+	let storageKey: string;
 
 	const state = derived(topUps, (purchases) => {
 		const purchasesHistory = purchases.map(({ amount, timestamp }, index) => {
@@ -42,7 +42,8 @@ export function createCreditAccount() {
 		};
 	});
 
-	function restore() {
+	function restore(accountId: number) {
+		storageKey = `cloudra-demo-top-ups:${accountId}`;
 		try {
 			storage = window.sessionStorage;
 			const saved: unknown = JSON.parse(storage.getItem(storageKey) ?? '[]');

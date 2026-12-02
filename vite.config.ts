@@ -3,11 +3,12 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
     plugins: [
         tailwindcss(),
 
         sveltekit({
+            ...(mode === 'test' ? { outDir: '.svelte-kit/test' } : {}),
             compilerOptions: {
                 runes: ({ filename }) =>
                     filename.split(/[/\\]/).includes('node_modules')
@@ -18,4 +19,4 @@ export default defineConfig({
             adapter: adapter()
         })
     ]
-});
+}));

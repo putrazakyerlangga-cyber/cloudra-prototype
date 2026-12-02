@@ -7,10 +7,12 @@
 	import CreditPurchasePanel from '#lib/components/organisms/CreditPurchasePanel.svelte';
 	import DashboardSidebar from '#lib/components/organisms/DashboardSidebar.svelte';
 	import DashboardShell from '#lib/components/templates/DashboardShell.svelte';
+	import type { PageProps } from './$types';
 	import { getCreditAccount } from '../credit-account';
 	import { accountLinks, creditTopUps, products, serviceLinks } from '../dashboard-data';
 	import '../dashboard.css';
 
+	let { data }: PageProps = $props();
 	const { state: credit, buy } = getCreditAccount();
 
 	let sidebarOpen = $state(false);
@@ -42,6 +44,7 @@
 <DashboardShell {sidebarOpen} onCloseSidebar={closeSidebar}>
 	{#snippet sidebar()}
 		<DashboardSidebar
+			account={data.account}
 			{sidebarOpen}
 			{serviceLinks}
 			{accountLinks}

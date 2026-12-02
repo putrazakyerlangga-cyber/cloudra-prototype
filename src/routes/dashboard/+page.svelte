@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { onMount } from 'svelte';
 	import DashboardDialog from '#lib/components/molecules/DashboardDialog.svelte';
 	import AnnouncementsPanel from '#lib/components/organisms/AnnouncementsPanel.svelte';
 	import AttentionPanel from '#lib/components/organisms/AttentionPanel.svelte';
@@ -9,16 +11,28 @@
 	import ProductsPanel from '#lib/components/organisms/ProductsPanel.svelte';
 	import RecentServicesPanel from '#lib/components/organisms/RecentServicesPanel.svelte';
 	import DashboardTemplate from '#lib/components/templates/DashboardTemplate.svelte';
+	import type { PageProps } from './$types';
 	import { getCreditAccount } from './credit-account';
-	import { accountLinks, announcements, attention, costs, products, recent, serviceLinks, topUps } from './dashboard-data';
+	import { accountLinks, announcements, attention, costs, products as baseProducts, recent, serviceLinks, topUps } from './dashboard-data';
+	import { storagePath } from './object-storage/storage';
 	import './dashboard.css';
 
+	let { data }: PageProps = $props();
 	const { state: credit, buy } = getCreditAccount();
+	const products = $derived(baseProducts.map((item) =>
+		item.name === 'Object Storage' ? { ...item, count: data.bucketCount } : item
+	));
 
 	let sidebarOpen = $state(false);
 	let dialogElement: HTMLDialogElement | undefined = $state();
 	let dialogContent = $state({ title: '', copy: '' });
 	let deployMenu: HTMLDetailsElement | undefined = $state();
+
+	onMount(() => {
+		if (new URL(window.location.href).searchParams.get('panel') === 'helpdesk') {
+			showDetails('Helpdesk', 'Helpdesk is available in the Cloudra portal.');
+		}
+	});
 
 	function closeSidebar() {
 		sidebarOpen = false;
@@ -36,12 +50,21 @@
 		showDetails(name, product ? `${product.count} ${product.count === 1 ? 'service' : 'services'}` : 'Service details are available in the Cloudra portal.');
 	}
 
-	function showProductCard(name: string, count: number) {
-		if (count === 0) {
-			showDetails('Create bucket', 'Bucket creation is unavailable in this dashboard preview.');
+	function showProductCard(name: string) {
+		if (name === 'Object Storage') {
+			void goto(storagePath);
 			return;
 		}
 		showProduct(name);
+	}
+
+	function deploy(name: string) {
+		if (name === 'Object Storage') {
+			if (deployMenu) deployMenu.open = false;
+			void goto(storagePath);
+			return;
+		}
+		showDetails(`Deploy ${name}`, 'Deployment is unavailable in this dashboard preview.');
 	}
 </script>
 
@@ -52,15 +75,16 @@
 
 <DashboardTemplate {sidebarOpen} onCloseSidebar={closeSidebar}>
 	{#snippet sidebar()}
-		<DashboardSidebar {sidebarOpen} {serviceLinks} {accountLinks} onClose={closeSidebar} {showProduct} {showDetails} />
+		<DashboardSidebar account={data.account} {sidebarOpen} {serviceLinks} {accountLinks} onClose={closeSidebar} {showProduct} {showDetails} />
 	{/snippet}
 
 	{#snippet header()}
 		<DashboardHeader
+			firstName={data.account.name.split(/\s+/)[0]}
 			{sidebarOpen}
 			{products}
 			toggleSidebar={() => (sidebarOpen = !sidebarOpen)}
-			onDeploy={(name) => showDetails(`Deploy ${name}`, 'Deployment is unavailable in this dashboard preview.')}
+			onDeploy={deploy}
 			bind:deployMenu
 		/>
 	{/snippet}

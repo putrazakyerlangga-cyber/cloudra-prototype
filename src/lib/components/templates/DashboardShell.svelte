@@ -1,12 +1,13 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	let { sidebarOpen, onCloseSidebar, sidebar, children, dialog }: {
+	let { sidebarOpen, onCloseSidebar, sidebar, children, dialog, mainClass = '' }: {
 		sidebarOpen: boolean;
 		onCloseSidebar: () => void;
 		sidebar: Snippet;
 		children: Snippet;
 		dialog: Snippet;
+		mainClass?: string;
 	} = $props();
 </script>
 
@@ -18,7 +19,7 @@
 
 	{@render sidebar()}
 
-	<main class="dashboard-main" id="dashboard-content">
+	<main class={`dashboard-main ${mainClass}`} id="dashboard-content">
 		{@render children()}
 	</main>
 

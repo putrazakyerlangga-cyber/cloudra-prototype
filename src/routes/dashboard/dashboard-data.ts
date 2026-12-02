@@ -1,11 +1,19 @@
+import { appPlatform } from './app-platform/app-servers';
+import { managedDatabase } from './managed-database/databases';
+import { mcpPath } from './mcp/mcp';
+import { storagePath } from './object-storage/storage';
+
+export const appCatalogPath = '/dashboard/app-catalog';
+
 export const serviceLinks = [
 	{ name: 'VPS Premium', icon: 'server' },
 	{ name: 'VPS NAT', icon: 'network' },
 	{ name: 'VPS Windows', icon: 'windows' },
 	{ name: 'Managed App', icon: 'app' },
-	{ name: 'App Platform', icon: 'platform', badge: 'Beta' },
-	{ name: 'Managed Database', icon: 'storage', badge: 'Beta' },
-	{ name: 'Object Storage', icon: 'storage' },
+	{ name: 'App Catalog', icon: 'catalog', href: appCatalogPath },
+	{ name: 'App Platform', icon: 'platform', badge: 'Beta', href: appPlatform.path },
+	{ name: 'Managed Database', icon: 'storage', badge: 'Beta', href: managedDatabase.path },
+	{ name: 'Object Storage', icon: 'storage', href: storagePath },
 	{ name: 'Bare Metal', icon: 'metal' },
 	{ name: 'Key Store', icon: 'key' }
 ] as const;
@@ -15,7 +23,7 @@ export const accountLinks = [
 	{ name: 'Cloudra Credit', icon: 'credit', href: '/dashboard/cloudra-credit' },
 	{ name: 'Helpdesk', icon: 'headset' },
 	{ name: 'Announcement', icon: 'bell', badge: '1', href: '/dashboard#announcements' },
-	{ name: 'MCP', icon: 'mcp' }
+	{ name: 'MCP', icon: 'mcp', href: mcpPath }
 ] as const;
 
 export const products = [

@@ -3,10 +3,10 @@
 	import type { LayoutProps } from './$types';
 	import { createCreditAccount, setCreditAccount } from './credit-account';
 
-	let { children }: LayoutProps = $props();
+	let { children, data }: LayoutProps = $props();
 
 	const creditAccount = setCreditAccount(createCreditAccount());
-	onMount(creditAccount.restore);
+	onMount(() => creditAccount.restore(data.account.id));
 </script>
 
 {@render children()}

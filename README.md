@@ -43,6 +43,15 @@ npm run dev
 npm run dev -- --open
 ```
 
+## Cloudra account flow
+
+Run with Node.js 24 or newer. Open `/register` to create an account or `/login` to sign in.
+With `npm run dev` on localhost and no email credentials, the check-email screen shows a local preview link for verifying an account or resetting a password.
+
+For live email, configure `AUTH_ORIGIN`, `AUTH_EMAIL_FROM`, and `RESEND_API_KEY` as shown in `.env.example`. Use a verified Resend sender and set `AUTH_ORIGIN` to the public HTTPS origin. For deployment, configure a Node.js adapter and set `AUTH_DB_PATH` to a SQLite file on persistent disk.
+
+Run the account flow integration test with `node --test tests/auth-flow.test.mjs`.
+
 ## Building
 
 To create a production version of your app:

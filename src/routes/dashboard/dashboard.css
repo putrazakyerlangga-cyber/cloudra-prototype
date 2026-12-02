@@ -89,15 +89,22 @@
 }
 
 .cloudra .nav-badge { margin-left: auto; text-transform: uppercase; }
-.cloudra .profile { position: relative; margin-top: auto; padding-top: 24px; }
-.cloudra .profile-summary { display: flex; gap: 9px; align-items: center; padding: 8px; border-radius: 12px; background: #f2f3f2; }
+.cloudra .sidebar > nav { min-height: 0; overflow-y: auto; }
+.cloudra .profile { flex: none; margin-top: auto; padding-top: 24px; }
+.cloudra .profile-menu { position: relative; }
+.cloudra .profile-summary { display: flex; width: 100%; gap: 9px; align-items: center; padding: 8px; border-radius: 12px; background: #f2f3f2; text-align: left; }
+.cloudra .profile-chevron { display: flex; flex: none; }
+.cloudra .profile-menu[open] .profile-chevron { transform: rotate(180deg); }
+.cloudra .profile-popover { position: absolute; inset: auto 0 calc(100% + 8px); padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: #fff; box-shadow: 0 6px 20px #25282518; }
+.cloudra .profile-popover button { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 5px; font-size: 12px; text-align: left; }
+.cloudra .profile-popover button:hover { background: #f3f5f3; }
+.cloudra .profile-popover .profile-sign-out { color: #a52d24; }
+.cloudra .profile-popover .profile-sign-out:hover { background: #fff3f2; }
 .cloudra .avatar { width: 32px; height: 32px; border-radius: 50%; flex: none; background: #cdd0ce; }
 .cloudra .profile-name { flex: 1; min-width: 0; }
 .cloudra .profile-name strong, .cloudra .profile-name small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cloudra .profile-name strong { font-size: 11px; font-weight: 600; }
 .cloudra .profile-name small { color: var(--muted); font-size: 10px; }
-.cloudra .profile-popover { position: absolute; bottom: calc(100% - 16px); padding: 10px 14px; }
-.cloudra .profile-popover span { display: block; color: var(--muted); font-size: 12px; }
 .cloudra .mobile-menu, .cloudra .sidebar-overlay { display: none; }
 
 .cloudra .dashboard-main { min-width: 0; padding: 54px 32px 48px 24px; }
@@ -121,7 +128,7 @@
 }
 
 .cloudra .deploy-button:hover { background: #e94c00; }
-.cloudra .deploy-menu, .cloudra .profile-popover { background: #fff; border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 6px 20px #25282518; }
+.cloudra .deploy-menu { background: #fff; border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 6px 20px #25282518; }
 .cloudra .deploy-menu { position: absolute; top: calc(100% + 8px); right: 0; min-width: 180px; padding: 5px; }
 .cloudra .deploy-menu button { display: block; width: 100%; text-align: left; padding: 9px 12px; border-radius: 5px; }
 .cloudra .deploy-menu button:hover { background: #feede2; color: var(--action); }
