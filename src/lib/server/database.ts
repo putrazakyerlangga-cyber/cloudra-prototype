@@ -5,11 +5,28 @@ import { DatabaseSync } from 'node:sqlite';
 
 let database: DatabaseSync | undefined;
 
+export class AccountDatabaseUnavailable extends Error {
+	constructor(cause: unknown) {
+		super('Could not open the account database.', { cause });
+	}
+}
+
 export function db() {
 	if (database) return database;
 	const path = AUTH_DB_PATH || '.cloudra-data/auth.sqlite';
-	if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-	const connection = new DatabaseSync(path);
+	let connection: DatabaseSync | undefined;
+	try {
+		if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+		connection = new DatabaseSync(path);
+		initialize(connection);
+		return (database = connection);
+	} catch (error) {
+		connection?.close();
+		throw new AccountDatabaseUnavailable(error);
+	}
+}
+
+function initialize(connection: DatabaseSync) {
 	connection.exec(`
 		PRAGMA busy_timeout = 5000;
 		PRAGMA journal_mode = WAL;
@@ -190,11 +207,9 @@ export function db() {
 			connection.exec('COMMIT');
 		} catch (error) {
 			connection.exec('ROLLBACK');
-			connection.close();
 			throw error;
 		}
 	}
-	return (database = connection);
 }
 
 export function transaction<T>(work: () => T) {
