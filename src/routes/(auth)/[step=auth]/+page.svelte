@@ -27,7 +27,6 @@
 	const emailVisual = ['check-email', 'verify-email', 'account-verified', 'forgot-password'];
 	const verifiedCopy = 'Your email has been successfully verified. Let’s finish setting up your Cloudra account.';
 
-	let email = $state('');
 	let password = $state('');
 	let confirmation = $state('');
 	const emptyProfile: SetupProfile = {
@@ -48,11 +47,10 @@
 	const progress = $derived(step === 'setup-password' || step === 'setup-profile');
 	const singleColumn = $derived(progress || (resetting && !data.followingLink));
 	const emailArt = $derived(emailVisual.includes(step) || resetting);
-	const validEmail = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()));
+	const formEmail = $derived(form && 'email' in form && typeof form.email === 'string' ? form.email : '');
 	const validPassword = $derived(isValidPassword(password) && password === confirmation);
 
 	$effect(() => {
-		email = untrack(() => form && 'email' in form && typeof form.email === 'string' ? form.email : '');
 		password = '';
 		confirmation = '';
 		if (data.step !== 'setup-password' && data.step !== 'setup-profile') profile = { ...emptyProfile };
@@ -130,20 +128,20 @@
 			<form method="POST" use:enhance={submit}>
 				<label class="sr-only" for="auth-email">Email address</label>
 				<input id="auth-email" name="email" type="email" autocomplete={signingIn ? 'username' : 'email'}
-					placeholder="Enter your email" maxlength="254" required bind:value={email} />
+					placeholder="Enter your email" maxlength="254" required value={formEmail} />
 
 				{#if signingIn}
 					<div class="password-field">
 						<label class="sr-only" for="auth-password">Password</label>
 						<input id="auth-password" name="password" type={showPassword ? 'text' : 'password'}
 							autocomplete="current-password" placeholder="Enter password" maxlength={maxPasswordLength}
-							required bind:value={password} />
+							required />
 						<button type="button" class="password-toggle" aria-label={showPassword ? 'Hide password' : 'Show password'}
 							onclick={() => (showPassword = !showPassword)}>{showPassword ? 'Hide' : 'Show'}</button>
 					</div>
 					<a class="forgot-link" href="/forgot-password">Forgot password?</a>
 				{/if}
-				<button class="submit" type="submit" disabled={busy || (interactive && (!validEmail || (signingIn && !password)))}>
+				<button class="submit" type="submit" disabled={busy}>
 					{signingIn ? 'Sign in' : registering ? 'Register' : 'Send Reset Link'}
 				</button>
 			</form>

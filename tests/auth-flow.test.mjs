@@ -5,6 +5,9 @@ import { createServer } from 'vite';
 
 test('an email link unlocks setup once, and password reset revokes the old session', async (t) => {
 	process.env.AUTH_DB_PATH = ':memory:';
+	process.env.TURSO_DATABASE_URL = '';
+	process.env.TURSO_AUTH_TOKEN = '';
+	process.env.VERCEL = '';
 	process.env.RESEND_API_KEY = '';
 	process.env.AUTH_EMAIL_FROM = '';
 

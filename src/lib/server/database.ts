@@ -1,9 +1,23 @@
-import { AUTH_DB_PATH } from '$app/env/private';
+import { AUTH_DB_PATH, TURSO_AUTH_TOKEN, TURSO_DATABASE_URL } from '$app/env/private';
+import Libsql from 'libsql';
 import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from 'node:sqlite';
 
-let database: DatabaseSync | undefined;
+type Row = Record<string, SQLOutputValue>;
+type Database = {
+	close(): void;
+	exec(sql: string): void;
+	prepare(sql: string): {
+		get(...parameters: SQLInputValue[]): Row | undefined;
+		all(...parameters: SQLInputValue[]): Row[];
+		run(...parameters: SQLInputValue[]): { changes: number | bigint };
+	};
+};
+
+const require = createRequire(import.meta.url);
+let database: Database | undefined;
 
 export class AccountDatabaseUnavailable extends Error {
 	constructor(cause: unknown) {
@@ -14,10 +28,27 @@ export class AccountDatabaseUnavailable extends Error {
 export function db() {
 	if (database) return database;
 	const path = AUTH_DB_PATH || '.cloudra-data/auth.sqlite';
-	let connection: DatabaseSync | undefined;
+	let connection: Database | undefined;
 	try {
-		if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-		connection = new DatabaseSync(path);
+		if (TURSO_DATABASE_URL || TURSO_AUTH_TOKEN || process.env.VERCEL) {
+			if (!TURSO_DATABASE_URL || !TURSO_AUTH_TOKEN) {
+				throw new Error('Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN to connect the persistent account database.');
+			}
+			const endpoint = new URL(TURSO_DATABASE_URL);
+			const localHttp = endpoint.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
+			if (!['libsql:', 'https:'].includes(endpoint.protocol) && !localHttp) {
+				throw new Error('The account database URL must use libsql:// or HTTPS.');
+			}
+			// Vercel's file tracer needs a literal path for libsql's dynamically loaded binding.
+			if (process.env.VERCEL && process.platform === 'linux' && process.arch === 'x64') {
+				require.resolve('@libsql/linux-x64-gnu');
+			}
+			connection = connectRemote(endpoint.href, TURSO_AUTH_TOKEN);
+		} else {
+			if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+			connection = new DatabaseSync(path);
+			connection.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
+		}
 		initialize(connection);
 		return (database = connection);
 	} catch (error) {
@@ -26,10 +57,33 @@ export function db() {
 	}
 }
 
-function initialize(connection: DatabaseSync) {
+function connectRemote(url: string, authToken: string): Database {
+	const options = { authToken };
+	const connection = new Libsql(url, options as ConstructorParameters<typeof Libsql>[1]);
+	return {
+		close: () => { connection.close(); },
+		exec: (sql) => { connection.exec(sql); },
+		prepare(sql) {
+			const statement = connection.prepare(sql);
+			return {
+				get: (...parameters) => {
+					const row = statement.get(...parameters) as Row | undefined;
+					return row && withoutDriverMetadata(row);
+				},
+				all: (...parameters) => (statement.all(...parameters) as Row[]).map(withoutDriverMetadata),
+				run: (...parameters) => statement.run(...parameters)
+			};
+		}
+	};
+}
+
+function withoutDriverMetadata({ _metadata, ...row }: Row) {
+	return row;
+}
+
+function initialize(connection: Database) {
 	connection.exec(`
-		PRAGMA busy_timeout = 5000;
-		PRAGMA journal_mode = WAL;
+		PRAGMA foreign_keys = ON;
 		CREATE TABLE IF NOT EXISTS accounts (
 			id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, password_hash TEXT
 		);

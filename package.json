@@ -27,6 +27,7 @@
 	},
 	"dependencies": {
 		"@tailwindcss/vite": "^4.3.5",
+		"libsql": "^0.5.29",
 		"tailwindcss": "^4.3.5"
 	}
 }
