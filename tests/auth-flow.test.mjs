@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createServer } from 'vite';
 
@@ -16,11 +17,12 @@ test('an email link unlocks setup once, and password reset revokes the old sessi
 
 	function browser(userAgent) {
 		const cookies = new Map();
-		return async (path, fields) => {
+		return async (path, fields, action = false) => {
 			const response = await fetch(origin + path, {
 				redirect: 'manual',
 				headers: {
-					accept: 'text/html', origin, cookie: [...cookies.values()].join('; '),
+					accept: action ? 'application/json' : 'text/html', origin, cookie: [...cookies.values()].join('; '),
+					...(action && { 'x-sveltekit-action': 'true' }),
 					...(userAgent && { 'user-agent': userAgent })
 				},
 				...(fields && { method: 'POST', body: new URLSearchParams(fields) })
@@ -133,6 +135,502 @@ test('an email link unlocks setup once, and password reset revokes the old sessi
 		assert.match((await request(`${path}?status=suspended`)).body, /No suspended app servers/);
 
 		assert.match((await another(path)).body, /Order Your First App Server/);
+	});
+
+	await t.test('VPS Premium filters example instances and saves demo instances per account', async () => {
+		const path = '/dashboard/vps-premium';
+		const empty = await request(path);
+		assert.match(empty.body, /<h1[^>]*>VPS Premium<\/h1>/);
+		assert.match(empty.body, /Launch Your First VPS/);
+		assert.match(empty.body, /href="\/dashboard\/vps-premium" aria-current="page"/);
+		assert.equal((empty.body.match(/class="nav-text">VPS Premium<\/span>/g) ?? []).length, 1);
+		const oldPreview = await request('/dashboard/virtual-machine?view=demo&status=terminated');
+		assert.equal(oldPreview.status, 308);
+		assert.equal(oldPreview.location, `${path}?view=demo&status=terminated`);
+		const orderId = empty.body.match(/name="orderId" value="([^"]+)"/)?.[1];
+		assert.ok(orderId);
+		const fields = { orderId, name: 'web-test', os: 'Ubuntu 24.04 LTS', package: 'Max Package', billingCycle: 'Monthly' };
+
+		const example = (await request(`${path}?view=demo`)).body;
+		assert.match(example, /IP Address/);
+		assert.match(example, /href="\/dashboard\/vps-premium\/production-vm\?view=demo"/);
+		assert.match(example, /popovertarget="package-production-vm"/);
+		assert.match(example, /256 GB/);
+		const terminated = (await request(`${path}?view=demo&status=terminated`)).body;
+		assert.match(terminated, /staging-app/);
+		assert.doesNotMatch(terminated, /production-vm/);
+
+		assert.equal((await browser()(path, fields)).location, '/login');
+		assert.equal((await request(path, { ...fields, name: 'Invalid name' })).status, 400);
+		assert.equal((await request(path, { ...fields, os: 'Invalid OS' })).status, 400);
+		assert.equal((await request(path, fields)).location, path);
+		assert.equal((await request(path, fields)).location, path);
+		const created = (await request(`${path}?status=active`)).body;
+		assert.equal((created.match(/class="server-id\b/g) ?? []).length, 1);
+		assert.match(created, /web-test/);
+		assert.match(created, /Ubuntu 24\.04 LTS/);
+		assert.match(created, /512 GB/);
+		const nextOrderId = created.match(/name="orderId" value="([^"]+)"/)?.[1];
+		assert.ok(nextOrderId);
+		assert.equal((await request(path, { ...fields, orderId: nextOrderId })).status, 400);
+		assert.match((await another(path)).body, /Launch Your First VPS/);
+	});
+
+	await t.test('VPS detail shows performance and lifecycle states and persists actions per account', async () => {
+		const path = '/dashboard/vps-premium';
+		const owned = path + '/web-test';
+		const populated = path + '/production-vm?view=demo';
+		const suspended = path + '/prod-db?view=demo';
+		const terminated = path + '/staging-app?view=demo';
+
+		const empty = (await request(owned)).body;
+		assert.match(empty, /No Backup Created/);
+		assert.match(empty, /No Snapshot Created/);
+		assert.match(empty, /No Add-on Yet/);
+		assert.equal((await another(owned)).status, 404);
+		assert.equal((await another(owned, { intent: 'start' })).status, 404);
+		assert.equal((await browser()(owned, { intent: 'start' })).location, '/login');
+
+		const overview = (await request(populated)).body;
+		assert.match(overview, /snapshot-v1\.0/);
+		assert.match(overview, /Additional Backup \(S\)/);
+		assert.match(overview, /10\.10\.1\.30/);
+		const performance = (await request(populated + '&tab=performance')).body;
+		for (const chart of ['CPU Usage', 'RAM Usage', 'Disk I/O', 'Network Traffic']) assert.ok(performance.includes(chart));
+		assert.equal((performance.match(/<path\b[^>]*class="[^"]*\bvm-series\b/g) ?? []).length, 6);
+		assert.match((await request(suspended)).body, /Your VM package has expired/);
+		assert.equal((await request(suspended, { intent: 'reboot' })).status, 400);
+		assert.match((await request(suspended, { intent: 'renew' })).body, /Demo package renewed/);
+		assert.doesNotMatch((await request(suspended)).body, /Your VM package has expired/);
+		assert.match((await another(suspended)).body, /Your VM package has expired/);
+		assert.match((await request(terminated)).body, /This VM has been terminated/);
+		assert.match((await request(terminated)).body, /href="\/dashboard\/vps-premium\?create=1"/);
+		assert.equal((await request(terminated, { intent: 'cancelTermination' })).status, 400);
+
+		assert.match((await request(populated, { intent: 'terminate' })).body, /Termination request scheduled/);
+		assert.match((await request(populated)).body, />Cancel Termination<\/button>/);
+		assert.doesNotMatch((await another(populated)).body, /Termination request scheduled/);
+		assert.equal((await request(populated, { intent: 'cancelTermination' })).status, 200);
+		assert.doesNotMatch((await request(populated)).body, /Termination request scheduled/);
+
+		assert.match((await request(owned, { intent: 'start' })).body, /Demo VM started/);
+		assert.match((await request(path + '?status=active')).body, />Running<\/span>/);
+		assert.equal((await request(owned, { intent: 'backup', requestId: randomUUID(), frequency: 'Daily', time: '25:00', retention: '3' })).status, 400);
+		const backupId = randomUUID();
+		const backup = { intent: 'backup', requestId: backupId, frequency: 'Weekly', time: '02:00', retention: '2' };
+		assert.equal((await request(owned, backup)).status, 200);
+		assert.equal((await request(owned, backup)).status, 200);
+		assert.equal(((await request(owned)).body.match(/Delete Weekly backup schedule/g) ?? []).length, 1);
+		assert.match((await request(owned, { intent: 'toggleBackup', resourceId: backupId, enabled: 'false' })).body, /Backup schedule paused/);
+
+		const snapshotId = randomUUID();
+		assert.equal((await request(owned, { intent: 'snapshot', requestId: snapshotId, name: 'before-reinstall' })).status, 200);
+		assert.equal((await request(owned, { intent: 'reinstall', os: 'Debian 13' })).status, 200);
+		assert.match((await request(owned)).body, /Debian 13/);
+		assert.equal((await request(owned, { intent: 'rollback', resourceId: snapshotId })).status, 200);
+		assert.match((await request(owned)).body, /Ubuntu 24\.04 LTS/);
+		const addOnId = randomUUID();
+		assert.equal((await request(owned, { intent: 'addOn', requestId: addOnId })).status, 200);
+		assert.match((await request(owned, { intent: 'terminateAddOn', resourceId: addOnId })).body, />Ending<\/span>/);
+	});
+
+	await t.test('Create VM checkout validates credentials, vouchers, and account SSH keys', async () => {
+		const path = '/dashboard/vps-premium';
+		const initial = (await request(`${path}?create=1`)).body;
+		assert.match(initial, /Select Image/);
+		assert.match(initial, /Create Virtual Machine/);
+		assert.match(initial, /Operating System/);
+		const orderId = initial.match(/name="orderId" value="([^"]+)"/)?.[1];
+		assert.ok(orderId);
+
+		const publicKey = `ssh-ed25519 ${Buffer.concat([
+			Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32]), Buffer.alloc(32, 1)
+		]).toString('base64')} example@test.invalid`;
+		const keyFields = { intent: 'sshKey', keyName: 'qa-vm-key', publicKey };
+		const invalidKey = await request(path, { ...keyFields, publicKey: 'ssh-ed25519 invalid' }, true);
+		assert.equal(JSON.parse(invalidKey.body).type, 'failure');
+		const added = await request(path, keyFields, true);
+		assert.equal(JSON.parse(added.body).type, 'success');
+		const keyId = added.body.match(/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}/)?.[0];
+		assert.ok(keyId);
+		assert.match((await request(path, keyFields, true)).body, new RegExp(keyId));
+		assert.doesNotMatch((await another(path)).body, /qa-vm-key/);
+
+		const vm = {
+			intent: 'checkout', orderId, name: 'checkout-test', os: 'Docker on Ubuntu 24.04 LTS',
+			package: 'Premium Package', billingCycle: 'Biennially', password: 'ExampleRoot42!', confirmation: 'ExampleRoot42!',
+			sshKeyId: keyId, paymentMethod: 'GoPay', voucher: 'NEWCLOUDRA'
+		};
+		const foreignKey = await another(path, vm);
+		assert.equal(foreignKey.status, 400);
+		assert.match(foreignKey.body, /Choose an SSH key from your account/);
+		for (const overrides of [{ confirmation: 'mismatch' }, { voucher: 'UNKNOWN' }, { paymentMethod: 'invalid' }]) {
+			const rejected = await request(path, { ...vm, ...overrides });
+			assert.equal(rejected.status, 400);
+			assert.doesNotMatch(rejected.body, /ExampleRoot42!/);
+		}
+		assert.equal((await request(path, vm)).location, path);
+		assert.equal((await request(path, vm)).location, path);
+		const created = (await request(path + '/checkout-test')).body;
+		assert.match(created, /Docker on Ubuntu 24\.04 LTS/);
+		assert.match(created, />ubuntu</);
+		assert.equal((await another(path + '/checkout-test')).status, 404);
+	});
+
+	await t.test('VPS NAT renders both catalog states and stores orders per account', async () => {
+		const path = '/dashboard/vps-nat';
+		assert.equal((await browser()(path)).location, '/login');
+		const empty = await request(path);
+		assert.match(empty.body, /href="\/dashboard\/vps-nat" aria-current="page"/);
+		assert.match(empty.body, /Launch Your First VPS NAT/);
+		assert.match(empty.body, /src="\/cloudra-vps-nat\.png"/);
+		assert.equal((await fetch(origin + '/cloudra-vps-nat.png', { method: 'HEAD' })).headers.get('content-type'), 'image/png');
+		assert.match((await request(`${path}?create=1`)).body, /startOrder:\s*true/);
+		const orderId = empty.body.match(/name="orderId" value="([^"]+)"/)?.[1];
+		assert.ok(orderId);
+
+		const sample = (await request(`${path}?view=demo`)).body;
+		assert.match(sample, /nat-demo/);
+		assert.match(sample, /203\.0\.113\.24:2201/);
+		assert.match(sample, /10\.11\.1\.40/);
+		assert.match(sample, /class="address-tag\b[^"]*">NAT</);
+		const suspended = (await request(`${path}?view=demo&status=suspended`)).body;
+		assert.match(suspended, /nat-worker/);
+		assert.doesNotMatch(suspended, /nat-testing-vm/);
+		assert.match((await request(`${path}?view=demo&status=terminated`)).body, /No terminated instances/);
+
+		const fields = { orderId, name: 'nat-new-vm', os: 'Debian 13', package: 'NAT S2', billingCycle: 'Monthly' };
+		assert.equal((await browser()(path, fields)).location, '/login');
+		for (const invalid of [{ name: 'Invalid name' }, { os: 'Windows' }, { package: 'NAT S9' }, { billingCycle: 'Daily' }]) {
+			assert.equal((await request(path, { ...fields, ...invalid })).status, 400);
+		}
+		assert.equal((await request(path, fields)).location, path);
+		assert.equal((await request(path, fields)).location, path);
+		const created = (await request(`${path}?status=active`)).body;
+		assert.equal((created.match(/class="server-id\b/g) ?? []).length, 1);
+		assert.match(created, /href="\/dashboard\/vps-nat\/nat-new-vm">nat-new-vm<\/a>/);
+		assert.doesNotMatch(created, />nat-demo<\/a>/);
+		assert.equal((await request(path, { ...fields, orderId: randomUUID() })).status, 400);
+		assert.match((await another(path)).body, /Launch Your First VPS NAT/);
+	});
+
+	await t.test('Create VPS NAT checkout shares account keys and saves the server-calculated total', async () => {
+		const path = '/dashboard/vps-nat';
+		const initial = (await request(`${path}?create=1`)).body;
+		assert.match(initial, /Select Image/);
+		for (const family of ['AlmaLinux', 'CentOS', 'Debian', 'FreeBSD', 'RHEL', 'Ubuntu']) assert.ok(initial.includes(family));
+		const orderId = initial.match(/name="orderId" value="([^"]+)"/)?.[1];
+		assert.ok(orderId);
+
+		const publicKey = `ssh-ed25519 ${Buffer.concat([
+			Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32]), Buffer.alloc(32, 2)
+		]).toString('base64')}`;
+		const keyAction = await request(path, { intent: 'sshKey', keyName: 'nat-test-key', publicKey }, true);
+		assert.equal(JSON.parse(keyAction.body).type, 'success');
+		const keyId = keyAction.body.match(/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}/)?.[0];
+		assert.ok(keyId);
+		assert.match((await request('/dashboard/vps-premium')).body, /nat-test-key/);
+		assert.doesNotMatch((await another(path)).body, /nat-test-key/);
+
+		const order = {
+			intent: 'checkout', orderId, name: 'nat-annual-qa', os: 'AlmaLinux 8', package: 'NAT S1', billingCycle: 'Annually',
+			password: 'ExampleRoot42!', confirmation: 'ExampleRoot42!', sshKeyId: keyId, paymentMethod: 'GoPay', voucher: ''
+		};
+		assert.equal((await request(path, { ...order, confirmation: 'incorrect' })).status, 400);
+		assert.equal((await another(path, order)).status, 400);
+		assert.equal((await request(path, order)).location, path);
+		assert.equal((await request(path, order)).location, path);
+		const discounted = { ...order, orderId: randomUUID(), name: 'nat-monthly-qa', billingCycle: 'Monthly', voucher: 'NEWCLOUDRA' };
+		assert.equal((await request(path, discounted)).location, path);
+
+		const { db } = await server.environments.ssr.runner.import('/src/lib/server/database.ts');
+		const checkout = db().prepare('SELECT ssh_key_id, payment_method, total, voucher_discount FROM vps_nat_checkouts WHERE order_id = ?');
+		assert.deepEqual({ ...checkout.get(orderId) }, { ssh_key_id: keyId, payment_method: 'GoPay', total: 120_000, voucher_discount: 0 });
+		assert.deepEqual({ ...checkout.get(discounted.orderId) }, { ssh_key_id: keyId, payment_method: 'GoPay', total: 0, voucher_discount: 30_000 });
+		const catalog = (await request(path)).body;
+		assert.match(catalog, /nat-annual-qa/);
+		assert.match(catalog, /AlmaLinux 8/);
+		assert.doesNotMatch(catalog, /ExampleRoot42!/);
+	});
+
+	await t.test('VPS NAT details show network states and persist per-account changes', async () => {
+		const catalog = '/dashboard/vps-nat';
+		const owned = `${catalog}/nat-new-vm`;
+		const demo = `${catalog}/nat-demo?view=demo`;
+		const network = `${demo}&tab=network`;
+		const filled = `${catalog}/nat-testing-vm?view=demo&tab=network`;
+		const samples = (await request(`${catalog}?view=demo`)).body;
+		assert.match(samples, /href="\/dashboard\/vps-nat\/nat-demo\?view=demo"/);
+		assert.equal((await browser()(owned)).location, '/login');
+		assert.equal((await another(owned)).status, 404);
+		assert.equal((await another(owned, { intent: 'start' })).status, 404);
+
+		const overview = (await request(demo)).body;
+		for (const text of ['Access Address', 'Private IPv4', 'Remote Access', 'Next Invoice', 'Billing Cycle', 'Backup Lite', 'Pending Payment', 'No Snapshot Created']) {
+			assert.ok(overview.includes(text), text);
+		}
+		const performance = (await request(`${demo}&tab=performance`)).body;
+		for (const text of ['CPU Usage', 'RAM Usage', 'Disk I/O', 'Network Traffic', 'Maximum', 'Average']) assert.ok(performance.includes(text), text);
+		const empty = (await request(network)).body;
+		assert.match(empty, /1 \/ 20 ports/);
+		assert.match(empty, /0 \/ 10 domains/);
+		assert.match(empty, /No domains yet/);
+		assert.match(empty, /Outbound Ports/);
+		const preview = (await request(filled)).body;
+		assert.match(preview, /3 \/ 10 ports/);
+		assert.match(preview, /VPS:8080/);
+		assert.match(preview, /app\.example\.com/);
+		assert.match(preview, /Waiting for DNS/);
+		const suspended = `${catalog}/nat-worker?view=demo&tab=network`;
+		assert.match((await request(suspended)).body, /Renew the package to manage ports and domains/);
+		assert.equal((await request(suspended, { intent: 'addPort' })).status, 400);
+
+		const portId = randomUUID();
+		const port = { intent: 'addPort', requestId: portId, port: '8080', description: 'QA web server' };
+		assert.equal((await request(network, { ...port, port: '65536' })).status, 400);
+		assert.equal((await request(network, { ...port, port: '22' })).status, 400);
+		assert.match((await request(network, port)).body, /2 \/ 20 ports/);
+		assert.match((await request(network, port)).body, /2 \/ 20 ports/);
+		assert.equal((await request(network, { ...port, requestId: randomUUID() })).status, 400);
+		assert.doesNotMatch((await another(network)).body, /QA web server/);
+		assert.equal((await request(network, { intent: 'removePort', resourceId: 'remote' })).status, 400);
+		assert.match((await request(network, { intent: 'removePort', resourceId: portId })).body, /1 \/ 20 ports/);
+
+		const domainId = randomUUID();
+		const domain = { intent: 'addDomain', requestId: domainId, domain: 'QA.EXAMPLE.COM.', backend: 'HTTPS', port: '8443' };
+		assert.equal((await request(network, { ...domain, domain: 'https://qa.example.com' })).status, 400);
+		assert.match((await request(network, domain)).body, /qa\.example\.com/);
+		assert.match((await request(network)).body, /1 \/ 10 domains/);
+		assert.equal((await request(network, { ...domain, requestId: randomUUID(), domain: 'qa.example.com' })).status, 400);
+		assert.match((await request(network, { intent: 'removeDomain', resourceId: domainId })).body, /No domains yet/);
+		for (let index = 0; index < 2; index += 1) {
+			assert.equal((await request(filled, { ...domain, requestId: randomUUID(), domain: `cap-${index}.example.com` })).status, index === 0 ? 200 : 400);
+		}
+
+		assert.match((await request(owned, { intent: 'start' })).body, /Demo VM started/);
+		assert.match((await request(owned, { intent: 'billingCycle', billingCycle: 'Annually' })).body, /Demo billing cycle updated/);
+		assert.match((await request(catalog)).body, /nat-new-vm<\/a>(?:(?!<\/tr>).)*Annually/s);
+		assert.match((await request(owned, { intent: 'terminate' })).body, /Termination request scheduled/);
+		assert.equal((await request(owned, { intent: 'cancelTermination' })).status, 200);
+		assert.doesNotMatch((await request(owned)).body, /Termination request scheduled/);
+	});
+
+	await t.test('VPS Windows renders both catalog states and stores orders per account', async () => {
+		const path = '/dashboard/vps-windows';
+		assert.equal((await browser()(path)).location, '/login');
+		const empty = (await request(path)).body;
+		assert.match(empty, /href="\/dashboard\/vps-windows" aria-current="page"/);
+		assert.match(empty, /Launch Your First VPS Windows/);
+		assert.match(empty, /src="\/cloudra-vps-windows\.png"/);
+		assert.equal((await fetch(`${origin}/cloudra-vps-windows.png`, { method: 'HEAD' })).headers.get('content-type'), 'image/png');
+		assert.match((await request(`${path}?create=1`)).body, /startOrder:\s*true/);
+		const orderId = empty.match(/name="orderId" value="([^"]+)"/)?.[1];
+		assert.ok(orderId);
+
+		const examples = (await request(`${path}?view=demo`)).body;
+		assert.equal((examples.match(/class="server-id\b/g) ?? []).length, 3);
+		assert.match(examples, /IP Addresses/);
+		assert.match(examples, /IPv4<\/span>\s*203\.0\.113\.121/);
+		assert.match(examples, /IPv6<\/span>\s*2001:db8:1::351/);
+		const suspended = (await request(`${path}?view=demo&status=suspended`)).body;
+		assert.match(suspended, />rdp-office<\/button>/);
+		assert.doesNotMatch(suspended, />mt5-trading<\/button>/);
+		assert.match((await request(`${path}?view=demo&status=terminated`)).body, /No terminated instances/);
+
+		const fields = { orderId, name: 'windows-qa', os: 'Windows Server 2022', package: 'Cloudra W2', billingCycle: 'Quarterly' };
+		assert.equal((await browser()(path, fields)).location, '/login');
+		for (const invalid of [{ name: 'Invalid name' }, { os: 'Ubuntu' }, { package: 'Cloudra W9' }, { billingCycle: 'Daily' }]) {
+			assert.equal((await request(path, { ...fields, ...invalid })).status, 400);
+		}
+		assert.equal((await request(path, fields)).location, path);
+		assert.equal((await request(path, fields)).location, path);
+		const created = (await request(`${path}?status=active`)).body;
+		assert.equal((created.match(/class="server-id\b/g) ?? []).length, 1);
+		assert.match(created, />windows-qa<\/button>/);
+		assert.doesNotMatch(created, />mt5-trading<\/button>/);
+		assert.equal((await request(path, { ...fields, orderId: randomUUID() })).status, 400);
+		assert.match((await another(path)).body, /Launch Your First VPS Windows/);
+		assert.match((await request('/dashboard')).body, /windowsCount:\s*1/);
+	});
+
+	await t.test('Create VPS Windows checkout validates credentials and saves the quoted amount', async () => {
+		const path = '/dashboard/vps-windows';
+		const initial = (await request(`${path}?create=1`)).body;
+		assert.match(initial, /Select Image/);
+		assert.match(initial, /<button[^>]*disabled[^>]*>Application<\/button>/);
+		assert.match(initial, /value="Windows Server 2022">2022<\/option>/);
+		const orderId = initial.match(/name="orderId" value="([^"]+)"/)?.[1];
+		assert.ok(orderId);
+
+		const publicKey = `ssh-ed25519 ${Buffer.concat([
+			Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32]), Buffer.alloc(32, 3)
+		]).toString('base64')}`;
+		const added = await request(path, { intent: 'sshKey', keyName: 'windows-test-key', publicKey }, true);
+		assert.equal(JSON.parse(added.body).type, 'success');
+		const keyId = added.body.match(/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}/)?.[0];
+		assert.ok(keyId);
+		assert.match((await request('/dashboard/vps-nat')).body, /windows-test-key/);
+		assert.doesNotMatch((await another(path)).body, /windows-test-key/);
+
+		const order = {
+			intent: 'checkout', orderId, name: 'win-annual-qa', os: 'Windows Server 2019', package: 'Cloudra W1', billingCycle: 'Annually',
+			password: 'ExampleAdmin42!', confirmation: 'ExampleAdmin42!', sshKeyId: keyId, paymentMethod: 'GoPay', voucher: ''
+		};
+		for (const overrides of [{ confirmation: 'wrong' }, { os: 'Docker on Ubuntu 24.04 LTS' }, { voucher: 'UNKNOWN' }]) {
+			const rejected = await request(path, { ...order, ...overrides });
+			assert.equal(rejected.status, 400);
+			assert.doesNotMatch(rejected.body, /ExampleAdmin42!/);
+		}
+		assert.equal((await another(path, order)).status, 400);
+		assert.equal((await request(path, order)).location, path);
+		assert.equal((await request(path, order)).location, path);
+		const upgraded = { ...order, orderId: randomUUID(), name: 'win-w4-qa', package: 'Cloudra W4', sshKeyId: '', voucher: 'NEWCLOUDRA' };
+		assert.equal((await request(path, upgraded)).location, path);
+
+		const { db } = await server.environments.ssr.runner.import('/src/lib/server/database.ts');
+		const checkout = db().prepare('SELECT ssh_key_id, total, voucher_discount FROM vps_windows_checkouts WHERE order_id = ?');
+		assert.deepEqual({ ...checkout.get(orderId) }, { ssh_key_id: keyId, total: 588_000, voucher_discount: 0 });
+		assert.deepEqual({ ...checkout.get(upgraded.orderId) }, { ssh_key_id: null, total: 1_738_000, voucher_discount: 50_000 });
+		const { quoteWindows } = await server.environments.ssr.runner.import('/src/routes/dashboard/vps-windows/instances.ts');
+		assert.deepEqual(['Annually', 'Semi-annually', 'Quarterly', 'Monthly'].map((cycle) => quoteWindows('Cloudra W1', cycle).total),
+			[588_000, 349_000, 199_000, 75_000]);
+	});
+
+	await t.test('Managed App renders the catalog and deploys demo apps per account', async () => {
+		const path = '/dashboard/managed-app';
+		assert.equal((await browser()(path)).location, '/login');
+		const empty = (await request(path)).body;
+		assert.match(empty, /href="\/dashboard\/managed-app" aria-current="page"/);
+		assert.match(empty, /Deploy Your First App/);
+		assert.match(empty, /src="\/cloudra-managed-app\.png"/);
+		assert.equal((await fetch(`${origin}/cloudra-managed-app.png`, { method: 'HEAD' })).headers.get('content-type'), 'image/png');
+		assert.match((await request(`${path}?create=1`)).body, /startOrder:\s*true/);
+		const orderId = empty.match(/name="orderId" value="([^"]+)"/)?.[1];
+		assert.ok(orderId);
+
+		const examples = (await request(`${path}?view=demo`)).body;
+		assert.match(examples, /n8n-otomasi\.n1\.cloudra\.example/);
+		assert.equal((examples.match(/class="server-id\b/g) ?? []).length, 3);
+		assert.match((await request(`${path}?view=demo&status=active`)).body, />wp-company<\/button>/);
+		const suspended = (await request(`${path}?view=demo&status=suspended`)).body;
+		assert.match(suspended, />uptime-kuma<\/button>/);
+		assert.doesNotMatch(suspended, />wp-company<\/button>/);
+		assert.match((await request(`${path}?view=demo&status=terminated`)).body, /No terminated apps/);
+
+		const fields = {
+			orderId, name: 'managed-qa', app: 'WordPress', username: 'AppAdmin', password: 'AppDemoPass42!',
+			confirmation: 'AppDemoPass42!', package: 'App S2', billingCycle: 'Yearly'
+		};
+		assert.equal((await browser()(path, fields)).location, '/login');
+		for (const invalid of [
+			{ name: 'Invalid name' }, { app: 'unknown' }, { username: 'bad user!' }, { password: 'short' },
+			{ confirmation: 'mismatch' }, { package: 'App S9' }, { billingCycle: 'Daily' }
+		]) {
+			const rejected = await request(path, { ...fields, ...invalid });
+			assert.equal(rejected.status, 400);
+			assert.doesNotMatch(rejected.body, /AppDemoPass42!/);
+		}
+		assert.equal((await request(path, fields)).location, path);
+		assert.equal((await request(path, fields)).location, path);
+		const created = (await request(path)).body;
+		assert.equal((created.match(/class="server-id\b/g) ?? []).length, 1);
+		assert.match(created, /managed-qa\.n1\.cloudra\.example/);
+		assert.doesNotMatch(created, /AppDemoPass42!/);
+		assert.equal((await request(path, { ...fields, orderId: randomUUID() })).status, 400);
+		assert.match((await another(path)).body, /Deploy Your First App/);
+		assert.match((await request('/dashboard')).body, /managedAppCount:\s*1/);
+	});
+
+	await t.test('Bare Metal renders both catalog states and stores demo orders per account', async () => {
+		const path = '/dashboard/bare-metal';
+		assert.equal((await browser()(path)).location, '/login');
+		const empty = (await request(path)).body;
+		assert.match(empty, /href="\/dashboard\/bare-metal" aria-current="page"/);
+		assert.match(empty, /Launch Your First Bare Metal Server/);
+		assert.match(empty, /src="\/cloudra-bare-metal\.png"/);
+		assert.equal((await fetch(`${origin}/cloudra-bare-metal.png`, { method: 'HEAD' })).headers.get('content-type'), 'image/png');
+		assert.match((await request(`${path}?create=1`)).body, /startOrder:\s*true/);
+		const orderId = empty.match(/name="orderId" value="([^"]+)"/)?.[1];
+		assert.ok(orderId);
+
+		const examples = (await request(`${path}?view=demo`)).body;
+		assert.equal((examples.match(/class="server-id\b/g) ?? []).length, 3);
+		assert.match(examples, /class="server-badge\b[^"]*\binstalling\b[^"]*">Installing</);
+		assert.match(examples, /IPv4<\/span>\s*203\.0\.113\.14/);
+		const suspended = (await request(`${path}?view=demo&status=suspended`)).body;
+		assert.match(suspended, />metal-backup<\/button>/);
+		assert.doesNotMatch(suspended, />metal-db<\/button>/);
+		assert.match((await request(`${path}?view=demo&status=terminated`)).body, /No terminated servers/);
+
+		const fields = { orderId, name: 'metal-qa', os: 'Proxmox VE 8', package: 'Metal M2', billingCycle: 'Quarterly' };
+		assert.equal((await browser()(path, fields)).location, '/login');
+		for (const invalid of [{ name: 'Invalid name' }, { os: 'Unknown' }, { package: 'Metal M9' }, { billingCycle: 'Daily' }]) {
+			assert.equal((await request(path, { ...fields, ...invalid })).status, 400);
+		}
+		assert.equal((await request(path, fields)).location, path);
+		assert.equal((await request(path, fields)).location, path);
+		const created = (await request(`${path}?status=active`)).body;
+		assert.equal((created.match(/class="server-id\b/g) ?? []).length, 1);
+		assert.match(created, />metal-qa<\/button>/);
+		assert.match(created, />Installing<\/span>/);
+		assert.equal((await request(path, { ...fields, orderId: randomUUID() })).status, 400);
+		assert.match((await another(path)).body, /Launch Your First Bare Metal Server/);
+		assert.match((await request('/dashboard')).body, /bareMetalCount:\s*1/);
+	});
+
+	await t.test('Keystore uses account public keys and removes their demo checkout references', async () => {
+		const path = '/dashboard/keystore';
+		assert.equal((await browser()(path)).location, '/login');
+		const empty = (await another(path)).body;
+		assert.match(empty, /href="\/dashboard\/keystore" aria-current="page"/);
+		assert.match(empty, /Add Your Key/);
+		assert.match(empty, /src="\/cloudra-keystore\.png"/);
+		assert.equal((await fetch(`${origin}/cloudra-keystore.png`, { method: 'HEAD' })).headers.get('content-type'), 'image/png');
+		const examples = (await request(`${path}?view=demo`)).body;
+		assert.equal((examples.match(/class="key-card\b/g) ?? []).length, 9);
+		assert.match(examples, /Created at 10 March 2026/);
+		assert.match(examples, /aria-label="Copy production-ssh"/);
+
+		const publicKey = `ssh-ed25519 ${Buffer.concat([
+			Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32]), Buffer.alloc(32, 4)
+		]).toString('base64')}`;
+		const key = { intent: 'add', keyName: 'keystore-qa-key', publicKey };
+		assert.equal((await browser()(path, key)).location, '/login');
+		assert.equal((await request(path, { ...key, publicKey: '-----BEGIN OPENSSH PRIVATE KEY-----' })).status, 400);
+		assert.equal((await request(path, key)).location, path);
+		assert.equal((await request(path, key)).location, path);
+		const saved = (await request(path)).body;
+		assert.equal((saved.match(/aria-label="Copy keystore-qa-key"/g) ?? []).length, 1);
+		assert.ok(saved.includes(publicKey));
+		assert.doesNotMatch((await another(path)).body, /keystore-qa-key/);
+
+		const { db } = await server.environments.ssr.runner.import('/src/lib/server/database.ts');
+		const { account_id: accountId, id: keyId, created_at: createdAt } = db()
+			.prepare('SELECT account_id, id, created_at FROM virtual_machine_ssh_keys WHERE name = ?').get(key.keyName);
+		assert.ok(createdAt > 0);
+		const orders = [
+			['vps-premium', 'virtual_machine_checkouts', 'Ubuntu 24.04 LTS', 'Premium Package'],
+			['vps-nat', 'vps_nat_checkouts', 'AlmaLinux 8', 'NAT S1'],
+			['vps-windows', 'vps_windows_checkouts', 'Windows Server 2022', 'Cloudra W1']
+		];
+		const checks = [];
+		for (const [route, table, os, plan] of orders) {
+			const routePath = `/dashboard/${route}`;
+			assert.match((await request(routePath)).body, /keystore-qa-key/);
+			const orderId = randomUUID();
+			const fields = { intent: 'checkout', orderId, name: 'keystore-link-qa', os, package: plan, billingCycle: 'Monthly',
+				password: 'ExampleAdmin42!', confirmation: 'ExampleAdmin42!', sshKeyId: keyId, paymentMethod: 'GoPay', voucher: '' };
+			assert.equal((await request(routePath, fields)).location, routePath);
+			const checkoutKey = db().prepare(`SELECT ssh_key_id FROM ${table} WHERE account_id = ? AND order_id = ?`);
+			assert.equal(checkoutKey.get(accountId, orderId).ssh_key_id, keyId);
+			checks.push(() => assert.equal(checkoutKey.get(accountId, orderId).ssh_key_id, null));
+		}
+		assert.equal((await another(path, { intent: 'remove', keyId })).status, 404);
+		assert.equal((await request(path, { intent: 'remove', keyId })).location, path);
+		for (const check of checks) check();
+		assert.doesNotMatch((await request(path)).body, /keystore-qa-key/);
+		assert.doesNotMatch((await request('/dashboard/vps-nat')).body, /keystore-qa-key/);
+		assert.equal((await request(path, key)).location, path);
 	});
 
 	await t.test('Managed Database validates and saves demo databases per account', async () => {

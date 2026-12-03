@@ -1,21 +1,27 @@
 import { appPlatform } from './app-platform/app-servers';
+import { bareMetal } from './bare-metal/servers';
+import { managedApp } from './managed-app/apps';
 import { managedDatabase } from './managed-database/databases';
 import { mcpPath } from './mcp/mcp';
 import { storagePath } from './object-storage/storage';
+import { vpsNat } from './vps-nat/instances';
+import { vpsPremium } from './vps-premium/instances';
+import { vpsWindows } from './vps-windows/instances';
 
 export const appCatalogPath = '/dashboard/app-catalog';
+export const keystorePath = '/dashboard/keystore';
 
 export const serviceLinks = [
-	{ name: 'VPS Premium', icon: 'server' },
-	{ name: 'VPS NAT', icon: 'network' },
-	{ name: 'VPS Windows', icon: 'windows' },
-	{ name: 'Managed App', icon: 'app' },
+	{ name: vpsPremium.title, icon: vpsPremium.icon, href: vpsPremium.path },
+	{ name: vpsNat.title, icon: vpsNat.icon, href: vpsNat.path },
+	{ name: vpsWindows.title, icon: vpsWindows.icon, href: vpsWindows.path },
+	{ name: managedApp.title, icon: managedApp.icon, href: managedApp.path },
 	{ name: 'App Catalog', icon: 'catalog', href: appCatalogPath },
 	{ name: 'App Platform', icon: 'platform', badge: 'Beta', href: appPlatform.path },
 	{ name: 'Managed Database', icon: 'storage', badge: 'Beta', href: managedDatabase.path },
 	{ name: 'Object Storage', icon: 'storage', href: storagePath },
-	{ name: 'Bare Metal', icon: 'metal' },
-	{ name: 'Key Store', icon: 'key' }
+	{ name: bareMetal.title, icon: bareMetal.icon, href: bareMetal.path },
+	{ name: 'Key Store', icon: 'key', href: keystorePath }
 ] as const;
 
 export const accountLinks = [
@@ -28,11 +34,11 @@ export const accountLinks = [
 
 export const products = [
 	{ name: 'VPS Premium', count: 1 },
-	{ name: 'VPS NAT', count: 2 },
-	{ name: 'VPS Windows', count: 1 },
-	{ name: 'Managed App', count: 1 },
+	{ name: vpsNat.title, count: 0 },
+	{ name: vpsWindows.title, count: 0 },
+	{ name: managedApp.title, count: 0 },
 	{ name: 'Object Storage', count: 0 },
-	{ name: 'Bare Metal', count: 1 }
+	{ name: bareMetal.title, count: 0 }
 ];
 
 export const attention = [

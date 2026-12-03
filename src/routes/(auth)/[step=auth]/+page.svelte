@@ -2,6 +2,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import CloudraMark from '#lib/components/atoms/CloudraMark.svelte';
 	import PasswordChecklist from '#lib/components/atoms/PasswordChecklist.svelte';
+	import PasswordField from '#lib/components/atoms/PasswordField.svelte';
 	import SetupProfileForm from '#lib/components/organisms/SetupProfileForm.svelte';
 	import WelcomeScreen from '#lib/components/templates/WelcomeScreen.svelte';
 	import { isValidPassword, maxPasswordLength } from '#lib/password-rules.js';
@@ -182,12 +183,10 @@
 		{:else if step === 'setup-password' || resetting}
 			<p>{resetting ? 'Choose a new password for your Cloudra account.' : verifiedCopy}</p>
 			<form method="POST" use:enhance={submit}>
-				<label class="sr-only" for="new-password">New password</label>
-				<input id="new-password" name="password" type="password" autocomplete="new-password"
-					placeholder="Enter your new password" maxlength={maxPasswordLength} required bind:value={password} />
-				<label class="sr-only" for="confirmation">Confirm password</label>
-				<input id="confirmation" name="confirmation" type="password" autocomplete="new-password"
-					placeholder="Re-enter your password" maxlength={maxPasswordLength} required bind:value={confirmation} />
+				<PasswordField variant="auth" label="New password" name="password"
+					placeholder="Enter your new password" bind:value={password} />
+				<PasswordField variant="auth" label="Confirm password" name="confirmation"
+					placeholder="Re-enter your password" bind:value={confirmation} />
 				<PasswordChecklist value={password} />
 				{#if confirmation && password !== confirmation}<p class="error">Passwords do not match.</p>{/if}
 				<button class="submit" type="submit" disabled={busy || (interactive && !validPassword)}>{resetting ? 'Reset Password' : 'Setup Profile'}</button>

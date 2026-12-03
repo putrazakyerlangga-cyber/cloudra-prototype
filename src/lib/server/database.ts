@@ -53,6 +53,29 @@ export function db() {
 			created_at INTEGER NOT NULL,
 			PRIMARY KEY (account_id, order_id)
 		);
+		CREATE TABLE IF NOT EXISTS managed_app_orders (
+			account_id INTEGER NOT NULL REFERENCES accounts(id),
+			order_id TEXT NOT NULL,
+			name TEXT NOT NULL,
+			app TEXT NOT NULL,
+			admin_username TEXT NOT NULL,
+			package TEXT NOT NULL,
+			billing_cycle TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			PRIMARY KEY (account_id, order_id),
+			UNIQUE (account_id, name)
+		);
+		CREATE TABLE IF NOT EXISTS bare_metal_orders (
+			account_id INTEGER NOT NULL REFERENCES accounts(id),
+			order_id TEXT NOT NULL,
+			name TEXT NOT NULL,
+			os TEXT NOT NULL,
+			package TEXT NOT NULL,
+			billing_cycle TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			PRIMARY KEY (account_id, order_id),
+			UNIQUE (account_id, name)
+		);
 		CREATE TABLE IF NOT EXISTS managed_database_orders (
 			account_id INTEGER NOT NULL REFERENCES accounts(id),
 			order_id TEXT NOT NULL,
@@ -63,6 +86,87 @@ export function db() {
 			created_at INTEGER NOT NULL,
 			PRIMARY KEY (account_id, order_id),
 			UNIQUE (account_id, name)
+		);
+		CREATE TABLE IF NOT EXISTS virtual_machine_orders (
+			account_id INTEGER NOT NULL REFERENCES accounts(id),
+			order_id TEXT NOT NULL,
+			name TEXT NOT NULL,
+			os TEXT NOT NULL,
+			package TEXT NOT NULL,
+			billing_cycle TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			PRIMARY KEY (account_id, order_id),
+			UNIQUE (account_id, name)
+		);
+		CREATE TABLE IF NOT EXISTS virtual_machine_details (
+			account_id INTEGER NOT NULL REFERENCES accounts(id),
+			instance_key TEXT NOT NULL,
+			state TEXT NOT NULL,
+			PRIMARY KEY (account_id, instance_key)
+		);
+		CREATE TABLE IF NOT EXISTS vps_nat_orders (
+			account_id INTEGER NOT NULL REFERENCES accounts(id),
+			order_id TEXT NOT NULL,
+			name TEXT NOT NULL,
+			os TEXT NOT NULL,
+			package TEXT NOT NULL,
+			billing_cycle TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			PRIMARY KEY (account_id, order_id),
+			UNIQUE (account_id, name)
+		);
+		CREATE TABLE IF NOT EXISTS vps_windows_orders (
+			account_id INTEGER NOT NULL REFERENCES accounts(id),
+			order_id TEXT NOT NULL,
+			name TEXT NOT NULL,
+			os TEXT NOT NULL,
+			package TEXT NOT NULL,
+			billing_cycle TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			PRIMARY KEY (account_id, order_id),
+			UNIQUE (account_id, name)
+		);
+		CREATE TABLE IF NOT EXISTS virtual_machine_ssh_keys (
+			account_id INTEGER NOT NULL REFERENCES accounts(id),
+			id TEXT NOT NULL,
+			name TEXT NOT NULL COLLATE NOCASE,
+			public_key TEXT NOT NULL,
+			created_at INTEGER,
+			PRIMARY KEY (account_id, id),
+			UNIQUE (account_id, name)
+		);
+		CREATE TABLE IF NOT EXISTS virtual_machine_checkouts (
+			account_id INTEGER NOT NULL,
+			order_id TEXT NOT NULL,
+			ssh_key_id TEXT,
+			payment_method TEXT NOT NULL,
+			total INTEGER NOT NULL,
+			voucher_discount INTEGER NOT NULL,
+			PRIMARY KEY (account_id, order_id),
+			FOREIGN KEY (account_id, order_id) REFERENCES virtual_machine_orders(account_id, order_id),
+			FOREIGN KEY (account_id, ssh_key_id) REFERENCES virtual_machine_ssh_keys(account_id, id)
+		);
+		CREATE TABLE IF NOT EXISTS vps_nat_checkouts (
+			account_id INTEGER NOT NULL,
+			order_id TEXT NOT NULL,
+			ssh_key_id TEXT,
+			payment_method TEXT NOT NULL,
+			total INTEGER NOT NULL,
+			voucher_discount INTEGER NOT NULL,
+			PRIMARY KEY (account_id, order_id),
+			FOREIGN KEY (account_id, order_id) REFERENCES vps_nat_orders(account_id, order_id),
+			FOREIGN KEY (account_id, ssh_key_id) REFERENCES virtual_machine_ssh_keys(account_id, id)
+		);
+		CREATE TABLE IF NOT EXISTS vps_windows_checkouts (
+			account_id INTEGER NOT NULL,
+			order_id TEXT NOT NULL,
+			ssh_key_id TEXT,
+			payment_method TEXT NOT NULL,
+			total INTEGER NOT NULL,
+			voucher_discount INTEGER NOT NULL,
+			PRIMARY KEY (account_id, order_id),
+			FOREIGN KEY (account_id, order_id) REFERENCES vps_windows_orders(account_id, order_id),
+			FOREIGN KEY (account_id, ssh_key_id) REFERENCES virtual_machine_ssh_keys(account_id, id)
 		);
 		CREATE TABLE IF NOT EXISTS object_storage_demo (
 			account_id INTEGER PRIMARY KEY REFERENCES accounts(id),
@@ -78,6 +182,18 @@ export function db() {
 			PRIMARY KEY (account_id, id)
 		);
 	`);
+	const hasSshKeyDate = connection.prepare("SELECT 1 FROM pragma_table_info('virtual_machine_ssh_keys') WHERE name = 'created_at'");
+	if (!hasSshKeyDate.get()) {
+		connection.exec('BEGIN IMMEDIATE');
+		try {
+			if (!hasSshKeyDate.get()) connection.exec('ALTER TABLE virtual_machine_ssh_keys ADD COLUMN created_at INTEGER');
+			connection.exec('COMMIT');
+		} catch (error) {
+			connection.exec('ROLLBACK');
+			connection.close();
+			throw error;
+		}
+	}
 	return (database = connection);
 }
 

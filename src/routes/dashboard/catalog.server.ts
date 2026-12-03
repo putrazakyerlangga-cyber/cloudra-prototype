@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { statusFilters, type CatalogOptions, type CatalogRow } from './catalog';
+import { statusFilters, type CatalogRow, type StatusFilter } from './catalog';
 
-export function loadCatalog(url: URL, samples: readonly CatalogRow[], loadRows: () => CatalogRow[]) {
+export function loadCatalog(url: URL, samples: readonly CatalogRow[], loadRows: () => CatalogRow[],
+	filters: readonly StatusFilter[] = statusFilters) {
 	const demo = url.searchParams.get('view') === 'demo';
 	const selected = url.searchParams.get('status');
-	const status = statusFilters.find((option) => option.toLowerCase() === selected) ?? 'All';
+	const status = filters.find((option) => option.toLowerCase() === selected) ?? 'All';
 	const rows = demo ? samples : loadRows();
 
 	return {
@@ -16,7 +17,10 @@ export function loadCatalog(url: URL, samples: readonly CatalogRow[], loadRows: 
 	};
 }
 
-export function readOrder(fields: FormData, options: CatalogOptions) {
+export function readOrder<Plan extends string, Cycle extends string>(fields: FormData, options: {
+	packages: readonly Plan[];
+	billingCycles: readonly Cycle[];
+}) {
 	const orderId = fields.get('orderId');
 	const plan = options.packages.find((option) => option === fields.get('package'));
 	const cycle = options.billingCycles.find((option) => option === fields.get('billingCycle'));

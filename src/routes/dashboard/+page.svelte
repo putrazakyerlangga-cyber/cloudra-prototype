@@ -13,15 +13,31 @@
 	import DashboardTemplate from '#lib/components/templates/DashboardTemplate.svelte';
 	import type { PageProps } from './$types';
 	import { getCreditAccount } from './credit-account';
+	import { bareMetal } from './bare-metal/servers';
 	import { accountLinks, announcements, attention, costs, products as baseProducts, recent, serviceLinks, topUps } from './dashboard-data';
+	import { managedApp } from './managed-app/apps';
 	import { storagePath } from './object-storage/storage';
+	import { vpsNat } from './vps-nat/instances';
+	import { vpsWindows } from './vps-windows/instances';
 	import './dashboard.css';
 
+	const productRoutes = new Map<string, { catalog: string; deploy: string }>([
+		[vpsNat.title, { catalog: vpsNat.path, deploy: `${vpsNat.path}?create=1` }],
+		[vpsWindows.title, { catalog: vpsWindows.path, deploy: `${vpsWindows.path}?create=1` }],
+		[managedApp.title, { catalog: managedApp.path, deploy: `${managedApp.path}?create=1` }],
+		[bareMetal.title, { catalog: bareMetal.path, deploy: `${bareMetal.path}?create=1` }],
+		['Object Storage', { catalog: storagePath, deploy: storagePath }]
+	]);
 	let { data }: PageProps = $props();
 	const { state: credit, buy } = getCreditAccount();
-	const products = $derived(baseProducts.map((item) =>
-		item.name === 'Object Storage' ? { ...item, count: data.bucketCount } : item
-	));
+	const products = $derived(baseProducts.map((item) => {
+		if (item.name === 'Object Storage') return { ...item, count: data.bucketCount };
+		if (item.name === vpsNat.title) return { ...item, count: data.natCount };
+		if (item.name === vpsWindows.title) return { ...item, count: data.windowsCount };
+		if (item.name === managedApp.title) return { ...item, count: data.managedAppCount };
+		if (item.name === bareMetal.title) return { ...item, count: data.bareMetalCount };
+		return item;
+	}));
 
 	let sidebarOpen = $state(false);
 	let dialogElement: HTMLDialogElement | undefined = $state();
@@ -51,17 +67,19 @@
 	}
 
 	function showProductCard(name: string) {
-		if (name === 'Object Storage') {
-			void goto(storagePath);
+		const route = productRoutes.get(name);
+		if (route) {
+			void goto(route.catalog);
 			return;
 		}
 		showProduct(name);
 	}
 
 	function deploy(name: string) {
-		if (name === 'Object Storage') {
+		const route = productRoutes.get(name);
+		if (route) {
 			if (deployMenu) deployMenu.open = false;
-			void goto(storagePath);
+			void goto(route.deploy);
 			return;
 		}
 		showDetails(`Deploy ${name}`, 'Deployment is unavailable in this dashboard preview.');
