@@ -10,6 +10,7 @@ import { vpsWindows } from './vps-windows/instances';
 
 export const appCatalogPath = '/dashboard/app-catalog';
 export const keystorePath = '/dashboard/keystore';
+export const demoUsersPath = '/dashboard/demo-users';
 
 export const serviceLinks = [
 	{ name: vpsPremium.title, icon: vpsPremium.icon, href: vpsPremium.path },
@@ -29,7 +30,8 @@ export const accountLinks = [
 	{ name: 'Cloudra Credit', icon: 'credit', href: '/dashboard/cloudra-credit' },
 	{ name: 'Helpdesk', icon: 'headset' },
 	{ name: 'Announcement', icon: 'bell', badge: '1', href: '/dashboard#announcements' },
-	{ name: 'MCP', icon: 'mcp', href: mcpPath }
+	{ name: 'MCP', icon: 'mcp', href: mcpPath },
+	{ name: 'Demo Users', icon: 'profile', href: demoUsersPath }
 ] as const;
 
 export const products = [

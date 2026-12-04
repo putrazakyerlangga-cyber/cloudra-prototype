@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { navigating } from '$app/state';
+	import { QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
 	import { onMount } from 'svelte';
 	import { setDashboardLoading } from '#lib/components/templates/DashboardShell.svelte';
 	import type { LayoutProps } from './$types';
 	import { createCreditAccount, setCreditAccount } from './credit-account';
 
 	let { children, data }: LayoutProps = $props();
+	const queryClient = new QueryClient();
 	const skeletonMinMs = 500;
 	let skeletonVisible = $state(false);
 	let skeletonShownAt = -Infinity;
@@ -36,4 +38,6 @@
 	onMount(() => creditAccount.restore(data.account.id));
 </script>
 
-{@render children()}
+<QueryClientProvider client={queryClient}>
+	{@render children()}
+</QueryClientProvider>

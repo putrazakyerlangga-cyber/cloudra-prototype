@@ -827,6 +827,36 @@ test('an email link unlocks setup once, and password reset revokes the old sessi
 		assert.equal((await another('/cloudra-email-mark.png')).status, 200);
 	});
 
+	await t.test('Demo Users displays the route and returns only the intended JSON fields', async (test) => {
+		const page = await another('/dashboard/demo-users');
+		assert.equal(page.status, 200);
+		assert.match(page.body, /href="\/dashboard\/demo-users" aria-current="page"/);
+		assert.match(page.body, /href="\/api\/demo-users"/);
+		assert.equal((await browser()('/dashboard/demo-users')).location, '/login');
+
+		const originalFetch = globalThis.fetch;
+		let upstream = Response.json([{
+			id: 1, username: 'demo', email: 'demo@example.test', password: 'example-only',
+			name: { firstname: 'Demo', lastname: 'User' }, phone: '555-0101'
+		}]);
+		test.mock.method(globalThis, 'fetch', (request, options) => {
+			if ((request.url ?? request) === 'https://fakestoreapi.com/users') return Promise.resolve(upstream);
+			return originalFetch(request, options);
+		});
+
+		const response = await fetch(origin + '/api/demo-users');
+		assert.equal(response.status, 200);
+		assert.match(response.headers.get('content-type'), /^application\/json/);
+		assert.deepEqual(await response.json(), [{
+			id: 1, username: 'demo', email: 'demo@example.test', name: 'Demo User'
+		}]);
+
+		upstream = Response.json([{ id: 2 }]);
+		const invalid = await fetch(origin + '/api/demo-users');
+		assert.equal(invalid.status, 502);
+		assert.deepEqual(await invalid.json(), { message: 'Demo users are temporarily unavailable.' });
+	});
+
 	await t.test('Unknown public and dashboard routes render the Cloudra 404', async () => {
 		for (const path of ['/404-preview', '/dashboard/unknown-page']) {
 			const response = await browser()(path);
