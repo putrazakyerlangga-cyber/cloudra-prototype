@@ -5,7 +5,7 @@
 	import DashboardDialog from '#lib/components/molecules/DashboardDialog.svelte';
 	import DashboardSidebar from '#lib/components/organisms/DashboardSidebar.svelte';
 	import DashboardShell from '#lib/components/templates/DashboardShell.svelte';
-	import type { DemoUser } from '#lib/demo-users.js';
+	import { fetchDemoUsers, type DemoUser } from '#lib/demo-users.js';
 	import { accountLinks, demoUsersPath, products, serviceLinks } from '../dashboard-data';
 	import type { PageProps } from './$types';
 	import '../dashboard.css';
@@ -21,10 +21,16 @@
 		enabled: browser,
 		staleTime: 60_000,
 		retry: 1,
-		queryFn: async ({ signal }): Promise<DemoUser[]> => {
-			const response = await fetch(endpoint, { signal });
-			if (!response.ok) throw new Error('Could not load demo users. Try again.');
-			return response.json();
+		queryFn: async ({ signal }) => {
+			try {
+				return { rows: await fetchDemoUsers(fetch, signal), snapshot: false };
+			} catch {
+				signal.throwIfAborted();
+				const response = await fetch(endpoint, { signal });
+				if (!response.ok) throw new Error('Could not load demo users. Try again.');
+				const rows: DemoUser[] = await response.json();
+				return { rows, snapshot: response.headers.get('x-demo-users-source') === 'snapshot' };
+			}
 		}
 	}));
 
@@ -78,16 +84,19 @@
 			<p class="status error" role="alert">{users.error.message}</p>
 		{:else if users.isPending}
 			<p class="status" role="status">Loading demo users…</p>
-		{:else if users.data?.length === 0}
+		{:else if users.data?.rows.length === 0}
 			<p class="status" role="status">No demo users found.</p>
 		{/if}
+		{#if users.data?.snapshot}
+			<p class="status" role="status">Showing a saved copy. Live data is temporarily unavailable.</p>
+		{/if}
 
-		{#if users.data?.length}
+		{#if users.data?.rows.length}
 			<div class="table-wrap">
 				<table aria-label="Demo users">
 					<thead><tr><th scope="col">Name</th><th scope="col">Username</th><th scope="col">Email</th></tr></thead>
 					<tbody>
-						{#each users.data as user (user.id)}
+						{#each users.data.rows as user (user.id)}
 							<tr><th scope="row">{user.name}</th><td>{user.username}</td><td>{user.email}</td></tr>
 						{/each}
 					</tbody>

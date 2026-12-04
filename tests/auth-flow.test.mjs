@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createServer } from 'vite';
+import demoUserSnapshot from '../src/lib/demo-users.json' with { type: 'json' };
 
 test('an email link unlocks setup once, and password reset revokes the old session', async (t) => {
 	process.env.AUTH_DB_PATH = ':memory:';
@@ -847,14 +848,16 @@ test('an email link unlocks setup once, and password reset revokes the old sessi
 		const response = await fetch(origin + '/api/demo-users');
 		assert.equal(response.status, 200);
 		assert.match(response.headers.get('content-type'), /^application\/json/);
+		assert.equal(response.headers.get('x-demo-users-source'), 'live');
 		assert.deepEqual(await response.json(), [{
 			id: 1, username: 'demo', email: 'demo@example.test', name: 'Demo User'
 		}]);
 
 		upstream = Response.json([{ id: 2 }]);
 		const invalid = await fetch(origin + '/api/demo-users');
-		assert.equal(invalid.status, 502);
-		assert.deepEqual(await invalid.json(), { message: 'Demo users are temporarily unavailable.' });
+		assert.equal(invalid.status, 200);
+		assert.equal(invalid.headers.get('x-demo-users-source'), 'snapshot');
+		assert.deepEqual(await invalid.json(), demoUserSnapshot);
 	});
 
 	await t.test('Unknown public and dashboard routes render the Cloudra 404', async () => {
